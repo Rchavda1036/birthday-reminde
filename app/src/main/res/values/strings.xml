@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Birthday Heads-Up</string>
+    <string name="widget_name">Upcoming Birthdays &amp; Anniversaries</string>
+    <string name="widget_description">Shows your next 5 upcoming birthdays and anniversaries with days remaining.</string>
+    <string name="notification_channel_reminders_name">Birthday &amp; Anniversary Reminders</string>
+    <string name="notification_channel_reminders_desc">Offline alerts for upcoming birthdays, anniversaries, and custom reminders.</string>
+    <string name="action_whatsapp_wish">WhatsApp</string>
+    <string name="action_share_wish">Share Wish</string>
+</resources>
