@@ -18,7 +18,23 @@ A complete, **offline-first native Android app** built with **Kotlin, Jetpack Co
 
 ## Download Built APK
 
-Open the **Actions** tab on GitHub, click the latest **Build Android Debug APK** workflow run, and download the **`Birthday-Heads-Up-debug-apk`** artifact.
+- **GitHub Releases (recommended):** Open the **Releases** tab on GitHub and download the `.apk` asset directly (no ZIP extraction required).
+- **CI Artifacts:** Open the **Actions** tab, click the latest **Build Android Debug APK** workflow run, and download **`Birthday-Heads-Up-debug-apk`**.
+
+## How to publish a new APK release
+
+**Option 1 — Push a version tag:**
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+**Option 2 — Manual trigger:**
+
+Open **Actions → Release Android APK → Run workflow**, optionally enter a `tag_name` (for example, `v1.0.0`), and click **Run workflow**. Leaving `tag_name` blank uses the current UTC date (`vYYYY.MM.DD`).
+
+The workflow builds the APK, renames it to `Birthday-Heads-Up-<tag>-debug.apk`, generates release notes, and attaches it directly to the GitHub Release.
 
 ## Local Build
 
