@@ -1,5 +1,13 @@
 package com.birthdayheadsup.app.ui.screens.calendar
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +62,18 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private val WEEK_HEADERS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+private val MONTH_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+
+private data class MonthGridData(
+    val yearMonth: YearMonth,
+    val startOffset: Int,
+    val totalDays: Int,
+    val cellCount: Int,
+    val birthdayDays: BooleanArray,
+    val anniversaryDays: BooleanArray
+)
+
 @Composable
 fun CalendarScreen(
     events: List<EventWithReminders>,
@@ -65,17 +86,24 @@ fun CalendarScreen(
     var selectedDate by remember { mutableStateOf(today) }
     var wishTarget by remember { mutableStateOf<EventWithReminders?>(null) }
 
-    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()) }
-
-    val eventsByDayInMonth = remember(events, currentMonth) {
-        val map = mutableMapOf<Int, MutableList<EventWithReminders>>()
+    val gridData = remember(events, currentMonth) {
+        val birthdayDays = BooleanArray(32)
+        val anniversaryDays = BooleanArray(32)
         events.forEach { item ->
             val resolved = DateCalculator.resolveDateInYear(currentMonth.year, item.event.month, item.event.day)
             if (resolved.monthValue == currentMonth.monthValue) {
-                map.getOrPut(resolved.dayOfMonth) { mutableListOf() }.add(item)
+                if (item.eventType == EventType.ANNIVERSARY) {
+                    anniversaryDays[resolved.dayOfMonth] = true
+                } else {
+                    birthdayDays[resolved.dayOfMonth] = true
+                }
             }
         }
-        map
+        val firstDay = currentMonth.atDay(1)
+        val startOffset = if (firstDay.dayOfWeek == DayOfWeek.SUNDAY) 0 else firstDay.dayOfWeek.value
+        val totalDays = currentMonth.lengthOfMonth()
+        val cellCount = ((startOffset + totalDays + 6) / 7) * 7
+        MonthGridData(currentMonth, startOffset, totalDays, cellCount, birthdayDays, anniversaryDays)
     }
 
     val selectedDayEvents = remember(events, selectedDate) {
@@ -84,6 +112,8 @@ fun CalendarScreen(
             resolved == selectedDate
         }.sortedBy { it.event.name.lowercase() }
     }
+
+    val dayListState = rememberLazyListState()
 
     Column(
         modifier = modifier
@@ -116,7 +146,6 @@ fun CalendarScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                // Month navigation
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +155,7 @@ fun CalendarScreen(
                         Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous month")
                     }
                     Text(
-                        text = currentMonth.format(monthFormatter),
+                        text = remember(currentMonth) { currentMonth.format(MONTH_FORMATTER) },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -137,10 +166,8 @@ fun CalendarScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Weekday headers (Sun..Sat)
-                val weekHeaders = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    weekHeaders.forEach { d ->
+                    WEEK_HEADERS.forEach { d ->
                         Text(
                             text = d,
                             style = MaterialTheme.typography.labelSmall,
@@ -153,110 +180,50 @@ fun CalendarScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Month grid
-                val firstDay = currentMonth.atDay(1)
-                val startOffset = when (firstDay.dayOfWeek) {
-                    DayOfWeek.SUNDAY -> 0
-                    else -> firstDay.dayOfWeek.value // Monday=1 .. Saturday=6
-                }
-                val totalDays = currentMonth.lengthOfMonth()
-                val cellCount = ((startOffset + totalDays + 6) / 7) * 7
+                AnimatedContent(
+                    targetState = gridData,
+                    transitionSpec = {
+                        val forward = targetState.yearMonth.isAfter(initialState.yearMonth)
+                        val slideSpec = tween<androidx.compose.ui.unit.IntOffset>(190, easing = FastOutSlowInEasing)
+                        val fadeSpec = tween<Float>(160, easing = FastOutSlowInEasing)
+                        (slideInHorizontally(slideSpec) { if (forward) it / 4 else -it / 4 } + fadeIn(fadeSpec)) togetherWith
+                            (slideOutHorizontally(slideSpec) { if (forward) -it / 4 else it / 4 } + fadeOut(fadeSpec))
+                    },
+                    label = "calendar_month"
+                ) { data ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        for (rowStart in 0 until data.cellCount step 7) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                for (col in 0..6) {
+                                    val dayNum = rowStart + col - data.startOffset + 1
+                                    if (dayNum in 1..data.totalDays) {
+                                        val hasBirthday = data.birthdayDays[dayNum]
+                                        val hasAnniversary = data.anniversaryDays[dayNum]
+                                        val isSelected = selectedDate.year == data.yearMonth.year &&
+                                            selectedDate.monthValue == data.yearMonth.monthValue &&
+                                            selectedDate.dayOfMonth == dayNum
+                                        val isToday = today.year == data.yearMonth.year &&
+                                            today.monthValue == data.yearMonth.monthValue &&
+                                            today.dayOfMonth == dayNum
 
-                for (rowStart in 0 until cellCount step 7) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        for (col in 0..6) {
-                            val cellIndex = rowStart + col
-                            val dayNum = cellIndex - startOffset + 1
-                            if (dayNum in 1..totalDays) {
-                                val cellDate = currentMonth.atDay(dayNum)
-                                val dayEvents = eventsByDayInMonth[dayNum].orEmpty()
-                                val hasBirthday = dayEvents.any { it.eventType == EventType.BIRTHDAY }
-                                val hasAnniversary = dayEvents.any { it.eventType == EventType.ANNIVERSARY }
-                                val isSelected = cellDate == selectedDate
-                                val isToday = cellDate == today
-
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .aspectRatio(1f)
-                                        .padding(2.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            when {
-                                                isSelected -> MaterialTheme.colorScheme.primary
-                                                isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                                                else -> Color.Transparent
-                                            }
+                                        CalendarDayCell(
+                                            dayNum = dayNum,
+                                            hasBirthday = hasBirthday,
+                                            hasAnniversary = hasAnniversary,
+                                            isSelected = isSelected,
+                                            isToday = isToday,
+                                            onClick = { selectedDate = data.yearMonth.atDay(dayNum) },
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        .then(
-                                            if (isToday && !isSelected) {
-                                                Modifier.border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.primary,
-                                                    RoundedCornerShape(12.dp)
-                                                )
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        .clickable { selectedDate = cellDate },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
-                                    ) {
-                                        Text(
-                                            text = dayNum.toString(),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (isSelected || isToday || dayEvents.isNotEmpty()) {
-                                                FontWeight.Bold
-                                            } else {
-                                                FontWeight.Normal
-                                            },
-                                            color = if (isSelected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            }
-                                        )
-                                        if (hasBirthday || hasAnniversary) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                if (hasBirthday) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(6.dp)
-                                                            .clip(CircleShape)
-                                                            .background(
-                                                                if (isSelected) MaterialTheme.colorScheme.onPrimary
-                                                                else MaterialTheme.colorScheme.primary
-                                                            )
-                                                    )
-                                                }
-                                                if (hasAnniversary) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(6.dp)
-                                                            .clip(CircleShape)
-                                                            .background(
-                                                                if (isSelected) MaterialTheme.colorScheme.tertiaryContainer
-                                                                else MaterialTheme.colorScheme.secondary
-                                                            )
-                                                    )
-                                                }
-                                            }
-                                        }
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                                     }
                                 }
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
                             }
                         }
                     }
                 }
 
-                // Legend
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -286,13 +253,14 @@ fun CalendarScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Selected day header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = DateCalculator.fullDateLabel(selectedDate.monthValue, selectedDate.dayOfMonth, null),
+                text = remember(selectedDate) {
+                    DateCalculator.fullDateLabel(selectedDate.monthValue, selectedDate.dayOfMonth, null)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -320,16 +288,22 @@ fun CalendarScreen(
             }
         } else {
             LazyColumn(
+                state = dayListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(selectedDayEvents, key = { it.event.id }) { item ->
+                items(
+                    items = selectedDayEvents,
+                    key = { it.event.id },
+                    contentType = { "event_card" }
+                ) { item ->
                     EventCard(
                         item = item,
                         today = today,
                         onClick = { onEventClick(item.event.id) },
-                        onQuickWish = { wishTarget = item }
+                        onQuickWish = { wishTarget = item },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -338,5 +312,81 @@ fun CalendarScreen(
 
     wishTarget?.let { target ->
         WishBottomSheet(item = target, onDismiss = { wishTarget = null })
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    dayNum: Int,
+    hasBirthday: Boolean,
+    hasAnniversary: Boolean,
+    isSelected: Boolean,
+    isToday: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isToday -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+        else -> Color.Transparent
+    }
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .then(
+                if (isToday && !isSelected) {
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = dayNum.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isSelected || isToday || hasBirthday || hasAnniversary) {
+                    FontWeight.Bold
+                } else {
+                    FontWeight.Normal
+                },
+                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            )
+            if (hasBirthday || hasAnniversary) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (hasBirthday) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.primary
+                                )
+                        )
+                    }
+                    if (hasAnniversary) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.tertiaryContainer
+                                    else MaterialTheme.colorScheme.secondary
+                                )
+                        )
+                    }
+                }
+            }
+        }
     }
 }

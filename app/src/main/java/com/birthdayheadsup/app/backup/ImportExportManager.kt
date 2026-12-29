@@ -6,6 +6,7 @@ import com.birthdayheadsup.app.data.local.EventEntity
 import com.birthdayheadsup.app.data.local.PhotoStorage
 import com.birthdayheadsup.app.data.local.ReminderEntity
 import com.birthdayheadsup.app.data.local.SettingsRepository
+import com.birthdayheadsup.app.data.model.AccentColor
 import com.birthdayheadsup.app.data.model.EventWithReminders
 import com.birthdayheadsup.app.data.model.ThemeMode
 import com.birthdayheadsup.app.data.repository.EventRepository
@@ -92,6 +93,7 @@ class ImportExportManager(
             val payload = FullEncryptedBackupPayload(
                 settings = BackupSettingsDto(
                     themeMode = settings.themeMode.name,
+                    accentColor = settings.accentColor.name,
                     defaultReminderHour = settings.defaultReminderHour,
                     defaultReminderMinute = settings.defaultReminderMinute
                 ),
@@ -119,6 +121,7 @@ class ImportExportManager(
 
             settingsRepository.applyBackupSettings(
                 themeMode = ThemeMode.fromStorage(payload.settings.themeMode),
+                accentColor = AccentColor.fromStorage(payload.settings.accentColor),
                 defaultHour = payload.settings.defaultReminderHour,
                 defaultMinute = payload.settings.defaultReminderMinute
             )

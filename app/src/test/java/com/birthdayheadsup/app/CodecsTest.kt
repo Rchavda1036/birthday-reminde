@@ -89,13 +89,19 @@ class CodecsTest {
     @Test
     fun `Encrypted backup round-trip works and rejects wrong passphrase`() {
         val payload = FullEncryptedBackupPayload(
-            settings = BackupSettingsDto(themeMode = "DARK", defaultReminderHour = 8, defaultReminderMinute = 15),
+            settings = BackupSettingsDto(
+                themeMode = "DARK",
+                accentColor = "TEAL",
+                defaultReminderHour = 8,
+                defaultReminderMinute = 15
+            ),
             customRelationships = listOf("Mentor", "Neighbour"),
             events = sampleEvents
         )
         val encrypted = EncryptedBackupCodec.encrypt(payload, "correct-horse-99")
         val decrypted = EncryptedBackupCodec.decrypt(encrypted, "correct-horse-99")
         assertEquals("DARK", decrypted.settings.themeMode)
+        assertEquals("TEAL", decrypted.settings.accentColor)
         assertEquals(listOf("Mentor", "Neighbour"), decrypted.customRelationships)
         assertEquals(2, decrypted.events.size)
 

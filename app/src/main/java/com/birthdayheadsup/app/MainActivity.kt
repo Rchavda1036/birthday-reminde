@@ -11,6 +11,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -31,12 +38,19 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,6 +60,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.birthdayheadsup.app.data.local.AppSettings
 import com.birthdayheadsup.app.notifications.AlarmScheduler
 import com.birthdayheadsup.app.notifications.NotificationHelper
 import com.birthdayheadsup.app.ui.screens.calendar.CalendarScreen
@@ -54,18 +69,24 @@ import com.birthdayheadsup.app.ui.screens.editor.EventEditorScreen
 import com.birthdayheadsup.app.ui.screens.home.HomeScreen
 import com.birthdayheadsup.app.ui.screens.settings.SettingsScreen
 import com.birthdayheadsup.app.ui.theme.BirthdayHeadsUpTheme
+import com.birthdayheadsup.app.widget.WidgetUpdater
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private object Routes {
-    const val HOME = "home"
-    const val CALENDAR = "calendar"
-    const val SETTINGS = "settings"
+    const val MAIN = "main"
     const val DETAIL = "detail/{eventId}"
     const val EDITOR = "editor?eventId={eventId}&month={month}&day={day}"
 
     fun detail(eventId: Long) = "detail/$eventId"
     fun editor(eventId: Long = -1L, month: Int = -1, day: Int = -1) =
         "editor?eventId=$eventId&month=$month&day=$day"
+}
+
+private enum class MainTab(val index: Int, val label: String) {
+    HOME(0, "Home"),
+    CALENDAR(1, "Calendar"),
+    SETTINGS(2, "Settings")
 }
 
 class MainActivity : ComponentActivity() {
@@ -76,10 +97,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val app = application as BirthdayHeadsUpApp
-            val settings by app.settingsRepository.settings.collectAsState(
-                initial = com.birthdayheadsup.app.data.local.AppSettings()
-            )
-            BirthdayHeadsUpTheme(themeMode = settings.themeMode) {
+            val settings by app.settingsRepository.settings.collectAsState(initial = AppSettings())
+            BirthdayHeadsUpTheme(
+                themeMode = settings.themeMode,
+                accentColor = settings.accentColor
+            ) {
                 BirthdayHeadsUpRoot(
                     app = app,
                     settings = settings,
@@ -93,7 +115,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun BirthdayHeadsUpRoot(
     app: BirthdayHeadsUpApp,
-    settings: com.birthdayheadsup.app.data.local.AppSettings,
+    settings: AppSettings,
     initialEventId: Long
 ) {
     val context = LocalContext.current
@@ -104,6 +126,19 @@ private fun BirthdayHeadsUpRoot(
     val events by app.repository.allEvents.collectAsState(initial = emptyList())
     val customRelationships by app.repository.customRelationships.collectAsState(initial = emptyList())
     val customLabels = remember(customRelationships) { customRelationships.map { it.label } }
+
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(MainTab.HOME.index) }
+    var previousTabIndex by rememberSaveable { mutableIntStateOf(MainTab.HOME.index) }
+    var warmCalendar by remember { mutableStateOf(false) }
+    var warmSettings by remember { mutableStateOf(false) }
+
+    // Silently pre-warm Calendar & Settings right after Home renders so the very first tap is instant
+    LaunchedEffect(Unit) {
+        delay(220L)
+        warmCalendar = true
+        delay(120L)
+        warmSettings = true
+    }
 
     var needsNotificationPerm by remember {
         mutableStateOf(!NotificationHelper.hasNotificationPermission(context))
@@ -158,53 +193,46 @@ private fun BirthdayHeadsUpRoot(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomBar = currentRoute in setOf(Routes.HOME, Routes.CALENDAR, Routes.SETTINGS)
+    val isMainRoute = currentRoute == null || currentRoute == Routes.MAIN
+    val showFab = isMainRoute && (selectedTabIndex == MainTab.HOME.index || selectedTabIndex == MainTab.CALENDAR.index)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (showBottomBar) {
+            if (isMainRoute) {
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.HOME,
-                        onClick = {
-                            navController.navigate(Routes.HOME) {
-                                popUpTo(Routes.HOME) { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                        label = { Text("Home") }
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.CALENDAR,
-                        onClick = {
-                            navController.navigate(Routes.CALENDAR) {
-                                popUpTo(Routes.HOME)
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = null) },
-                        label = { Text("Calendar") }
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.SETTINGS,
-                        onClick = {
-                            navController.navigate(Routes.SETTINGS) {
-                                popUpTo(Routes.HOME)
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                        label = { Text("Settings") }
-                    )
+                    MainTab.entries.forEach { tab ->
+                        val isSelected = selectedTabIndex == tab.index
+                        NavigationBarItem(
+                            selected = isSelected,
+                            onClick = {
+                                if (selectedTabIndex != tab.index) {
+                                    previousTabIndex = selectedTabIndex
+                                    if (tab == MainTab.CALENDAR) warmCalendar = true
+                                    if (tab == MainTab.SETTINGS) warmSettings = true
+                                    selectedTabIndex = tab.index
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = when (tab) {
+                                        MainTab.HOME -> Icons.Rounded.Home
+                                        MainTab.CALENDAR -> Icons.Rounded.CalendarMonth
+                                        MainTab.SETTINGS -> Icons.Rounded.Settings
+                                    },
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(tab.label) }
+                        )
+                    }
                 }
             }
         },
         floatingActionButton = {
-            if (currentRoute == Routes.HOME || currentRoute == Routes.CALENDAR) {
+            if (showFab) {
                 FloatingActionButton(
                     onClick = { navController.navigate(Routes.editor()) },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -215,6 +243,15 @@ private fun BirthdayHeadsUpRoot(
             }
         }
     ) { innerPadding ->
+        val navSlideSpec = tween<androidx.compose.ui.unit.IntOffset>(
+            durationMillis = 200,
+            easing = FastOutSlowInEasing
+        )
+        val navFadeSpec = tween<Float>(
+            durationMillis = 160,
+            easing = FastOutSlowInEasing
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -222,54 +259,79 @@ private fun BirthdayHeadsUpRoot(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = Routes.HOME
+                startDestination = Routes.MAIN,
+                enterTransition = {
+                    slideInHorizontally(animationSpec = navSlideSpec) { it / 8 } + fadeIn(navFadeSpec)
+                },
+                exitTransition = {
+                    slideOutHorizontally(animationSpec = navSlideSpec) { -it / 12 } + fadeOut(navFadeSpec)
+                },
+                popEnterTransition = {
+                    slideInHorizontally(animationSpec = navSlideSpec) { -it / 12 } + fadeIn(navFadeSpec)
+                },
+                popExitTransition = {
+                    slideOutHorizontally(animationSpec = navSlideSpec) { it / 8 } + fadeOut(navFadeSpec)
+                }
             ) {
-                composable(Routes.HOME) {
-                    HomeScreen(
-                        events = events,
-                        customRelationshipLabels = customLabels,
-                        needsNotificationPermission = needsNotificationPerm,
-                        needsExactAlarmPermission = needsExactAlarmPerm,
-                        onRequestNotifications = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
+                composable(Routes.MAIN) {
+                    RetainedTabsContainer(
+                        selectedTab = selectedTabIndex,
+                        previousTab = previousTabIndex,
+                        warmCalendar = warmCalendar,
+                        warmSettings = warmSettings,
+                        homeContent = {
+                            HomeScreen(
+                                events = events,
+                                customRelationshipLabels = customLabels,
+                                needsNotificationPermission = needsNotificationPerm,
+                                needsExactAlarmPermission = needsExactAlarmPerm,
+                                onRequestNotifications = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                },
+                                onRequestExactAlarms = { openExactAlarmSettings() },
+                                onEventClick = { id -> navController.navigate(Routes.detail(id)) },
+                                onAddClick = { navController.navigate(Routes.editor()) }
+                            )
                         },
-                        onRequestExactAlarms = { openExactAlarmSettings() },
-                        onEventClick = { id -> navController.navigate(Routes.detail(id)) },
-                        onAddClick = { navController.navigate(Routes.editor()) }
-                    )
-                }
-
-                composable(Routes.CALENDAR) {
-                    CalendarScreen(
-                        events = events,
-                        onEventClick = { id -> navController.navigate(Routes.detail(id)) },
-                        onAddForDate = { month, day ->
-                            navController.navigate(Routes.editor(month = month, day = day))
+                        calendarContent = {
+                            CalendarScreen(
+                                events = events,
+                                onEventClick = { id -> navController.navigate(Routes.detail(id)) },
+                                onAddForDate = { month, day ->
+                                    navController.navigate(Routes.editor(month = month, day = day))
+                                }
+                            )
+                        },
+                        settingsContent = {
+                            SettingsScreen(
+                                themeMode = settings.themeMode,
+                                accentColor = settings.accentColor,
+                                customRelationships = customRelationships,
+                                importExportManager = app.importExportManager,
+                                needsNotificationPermission = needsNotificationPerm,
+                                needsExactAlarmPermission = needsExactAlarmPerm,
+                                onThemeModeChange = { mode ->
+                                    scope.launch { app.settingsRepository.setThemeMode(mode) }
+                                },
+                                onAccentColorChange = { accent ->
+                                    scope.launch {
+                                        app.settingsRepository.setAccentColor(accent)
+                                        WidgetUpdater.refreshAll(context)
+                                    }
+                                },
+                                onDeleteCustomRelationship = { id ->
+                                    scope.launch { app.repository.deleteCustomRelationship(id) }
+                                },
+                                onRequestNotifications = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                },
+                                onRequestExactAlarms = { openExactAlarmSettings() }
+                            )
                         }
-                    )
-                }
-
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        themeMode = settings.themeMode,
-                        customRelationships = customRelationships,
-                        importExportManager = app.importExportManager,
-                        needsNotificationPermission = needsNotificationPerm,
-                        needsExactAlarmPermission = needsExactAlarmPerm,
-                        onThemeModeChange = { mode ->
-                            scope.launch { app.settingsRepository.setThemeMode(mode) }
-                        },
-                        onDeleteCustomRelationship = { id ->
-                            scope.launch { app.repository.deleteCustomRelationship(id) }
-                        },
-                        onRequestNotifications = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        },
-                        onRequestExactAlarms = { openExactAlarmSettings() }
                     )
                 }
 
@@ -324,5 +386,92 @@ private fun BirthdayHeadsUpRoot(
                 }
             }
         }
+    }
+}
+
+/**
+ * Keeps visited tabs mounted in memory so tab switches never tear down or re-inflate screens.
+ * Inactive tabs are skipped during layout/draw once their 150ms GPU fade+shift completes,
+ * eliminating jank and preserving scroll/filter/calendar state instantaneously.
+ */
+@Composable
+private fun RetainedTabsContainer(
+    selectedTab: Int,
+    previousTab: Int,
+    warmCalendar: Boolean,
+    warmSettings: Boolean,
+    homeContent: @Composable () -> Unit,
+    calendarContent: @Composable () -> Unit,
+    settingsContent: @Composable () -> Unit
+) {
+    val shiftPx = with(LocalDensity.current) { 14.dp.toPx() }
+    val direction = if (selectedTab >= previousTab) 1f else -1f
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        TabSlot(
+            isSelected = selectedTab == MainTab.HOME.index,
+            shiftPx = shiftPx,
+            direction = direction,
+            content = homeContent
+        )
+        if (warmCalendar || selectedTab == MainTab.CALENDAR.index) {
+            TabSlot(
+                isSelected = selectedTab == MainTab.CALENDAR.index,
+                shiftPx = shiftPx,
+                direction = direction,
+                content = calendarContent
+            )
+        }
+        if (warmSettings || selectedTab == MainTab.SETTINGS.index) {
+            TabSlot(
+                isSelected = selectedTab == MainTab.SETTINGS.index,
+                shiftPx = shiftPx,
+                direction = direction,
+                content = settingsContent
+            )
+        }
+    }
+}
+
+@Composable
+private fun TabSlot(
+    isSelected: Boolean,
+    shiftPx: Float,
+    direction: Float,
+    content: @Composable () -> Unit
+) {
+    val progress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "tab_progress"
+    )
+
+    val isVisible = isSelected || progress > 0.01f
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(if (isSelected) 1f else 0f)
+            .layout { measurable, constraints ->
+                if (!isVisible) {
+                    // Keep slot table / remembered state alive with zero measure, draw, or touch cost
+                    layout(0, 0) {}
+                } else {
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
+                        placeable.placeRelative(0, 0)
+                    }
+                }
+            }
+            .graphicsLayer {
+                alpha = progress
+                translationX = if (isSelected) {
+                    (1f - progress) * direction * shiftPx
+                } else {
+                    -(1f - progress) * direction * shiftPx * 0.5f
+                }
+            }
+    ) {
+        content()
     }
 }

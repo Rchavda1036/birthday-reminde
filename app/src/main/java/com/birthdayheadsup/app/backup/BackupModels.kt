@@ -34,6 +34,7 @@ data class BackupEventDto(
 @Serializable
 data class BackupSettingsDto(
     val themeMode: String = "SYSTEM",
+    val accentColor: String = "OCEAN",
     val defaultReminderHour: Int = 9,
     val defaultReminderMinute: Int = 0
 )

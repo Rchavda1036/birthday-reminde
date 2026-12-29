@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,20 +41,32 @@ fun EventCard(
     onQuickWish: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val daysLeft = item.daysUntil(today)
-    val yearsLabel = item.displayYearsLabel(today)
+    val daysLeft = remember(item.event.month, item.event.day, today) { item.daysUntil(today) }
+    val yearsLabel = remember(item.event.month, item.event.day, item.event.year, item.event.hideAge, item.event.eventType, today) {
+        item.displayYearsLabel(today)
+    }
+    val meta = remember(item.event.month, item.event.day, item.event.relationship) {
+        buildList {
+            add(item.shortDateLabel())
+            if (item.event.relationship.isNotBlank()) add(item.event.relationship)
+        }.joinToString(" • ")
+    }
     val accent = if (item.eventType == EventType.ANNIVERSARY) {
         MaterialTheme.colorScheme.secondary
     } else {
         MaterialTheme.colorScheme.primary
     }
 
-    val border = if (daysLeft == 0L) {
-        BorderStroke(1.5.dp, accent.copy(alpha = 0.7f))
-    } else if (item.event.isFavourite) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val outlineVariant = MaterialTheme.colorScheme.outlineVariant
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val border = remember(daysLeft, item.event.isFavourite, accent, tertiary, outlineVariant) {
+        if (daysLeft == 0L) {
+            BorderStroke(1.5.dp, accent.copy(alpha = 0.7f))
+        } else if (item.event.isFavourite) {
+            BorderStroke(1.dp, tertiary.copy(alpha = 0.45f))
+        } else {
+            BorderStroke(1.dp, outlineVariant)
+        }
     }
 
     Surface(
@@ -119,10 +132,6 @@ fun EventCard(
                         tint = accent,
                         modifier = Modifier.size(14.dp)
                     )
-                    val meta = buildList {
-                        add(item.shortDateLabel())
-                        if (item.event.relationship.isNotBlank()) add(item.event.relationship)
-                    }.joinToString(" • ")
                     Text(
                         text = meta,
                         style = MaterialTheme.typography.bodySmall,

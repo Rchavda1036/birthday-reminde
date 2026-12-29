@@ -36,32 +36,34 @@ import com.birthdayheadsup.app.MainActivity
 import com.birthdayheadsup.app.data.model.EventType
 import com.birthdayheadsup.app.data.model.EventWithReminders
 import com.birthdayheadsup.app.notifications.NotificationHelper
-import com.birthdayheadsup.app.ui.theme.DarkColors
-import com.birthdayheadsup.app.ui.theme.LightColors
+import com.birthdayheadsup.app.ui.theme.darkColorsFor
+import com.birthdayheadsup.app.ui.theme.lightColorsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 private val EVENT_ID_KEY = ActionParameters.Key<Long>(NotificationHelper.EXTRA_EVENT_ID)
 
-private val WidgetColorProviders = ColorProviders(
-    light = LightColors,
-    dark = DarkColors
-)
-
 class UpcomingEventsWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val today = LocalDate.now()
-        val upcoming = withContext(Dispatchers.IO) {
+        val (upcoming, accentColor) = withContext(Dispatchers.IO) {
             val app = context.applicationContext as BirthdayHeadsUpApp
-            app.repository.getAllEventsOnce()
+            val events = app.repository.getAllEventsOnce()
                 .sortedBy { it.daysUntil(today) }
                 .take(5)
+            val accent = app.settingsRepository.getSettingsOnce().accentColor
+            events to accent
         }
 
+        val providers = ColorProviders(
+            light = lightColorsFor(accentColor),
+            dark = darkColorsFor(accentColor)
+        )
+
         provideContent {
-            GlanceTheme(colors = WidgetColorProviders) {
+            GlanceTheme(colors = providers) {
                 WidgetContent(upcoming = upcoming, today = today)
             }
         }

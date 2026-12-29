@@ -278,20 +278,24 @@ fun HomeScreen(
                 onClearFilters = { filter = FilterState() }
             )
         } else {
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(
                     items = filteredEvents,
-                    key = { it.event.id }
+                    key = { it.event.id },
+                    contentType = { "event_card" }
                 ) { item ->
                     EventCard(
                         item = item,
                         today = today,
                         onClick = { onEventClick(item.event.id) },
-                        onQuickWish = { wishTarget = item }
+                        onQuickWish = { wishTarget = item },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
