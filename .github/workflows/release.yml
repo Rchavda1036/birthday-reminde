@@ -2,15 +2,10 @@ name: Release Android APK
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+      - master
   workflow_dispatch:
-    inputs:
-      tag_name:
-        description: 'Release tag name (e.g. v1.0.0). Leave blank to use today''s date (vYYYY.MM.DD).'
-        required: false
-        type: string
-        default: ''
 
 jobs:
   release:
@@ -33,57 +28,24 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Resolve release tag
-        id: meta
-        env:
-          INPUT_TAG: ${{ inputs.tag_name }}
-          REF_NAME: ${{ github.ref_name }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" = "push" ]; then
-            TAG_NAME="$REF_NAME"
-          elif [ -n "${INPUT_TAG// }" ]; then
-            TAG_NAME="${INPUT_TAG// /}"
-          else
-            TAG_NAME="v$(date -u +'%Y.%m.%d')"
-          fi
-          SAFE_TAG="$(echo "$TAG_NAME" | tr '/' '-')"
-          APK_PATH="release-assets/Birthday-Heads-Up-${SAFE_TAG}-debug.apk"
-          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-          echo "apk_path=${APK_PATH}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: ${TAG_NAME}"
-
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
-        # To publish a signed Release APK instead once keystore secrets are added
-        # in GitHub Repository Settings -> Secrets and variables -> Actions
-        # (e.g. KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD):
-        # 1. Decode the keystore:
-        #      echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
-        # 2. Configure signingConfigs.release in app/build.gradle.kts using env vars
-        # 3. Replace the command above with:
-        #      ./gradlew assembleRelease --stacktrace
-        # 4. Update the source path in the next step to app/build/outputs/apk/release/*.apk
-        #    and rename the output file to Birthday-Heads-Up-${TAG_NAME}-release.apk
 
-      - name: Rename APK for release asset
-        env:
-          APK_PATH: ${{ steps.meta.outputs.apk_path }}
+      - name: Copy APK to app-latest.apk
         run: |
-          mkdir -p release-assets
           SOURCE_APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           if [ -z "$SOURCE_APK" ]; then
             echo "No APK found in app/build/outputs/apk/debug/" >&2
             exit 1
           fi
-          cp "$SOURCE_APK" "$APK_PATH"
-          ls -lh "$APK_PATH"
+          cp "$SOURCE_APK" app-latest.apk
+          ls -lh app-latest.apk
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.meta.outputs.tag_name }}
-          name: Birthday Heads-Up ${{ steps.meta.outputs.tag_name }}
-          target_commitish: ${{ github.sha }}
+          tag_name: latest
+          name: Latest APK Build
+          overwrite_files: true
+          files: app-latest.apk
           generate_release_notes: true
-          files: ${{ steps.meta.outputs.apk_path }}
