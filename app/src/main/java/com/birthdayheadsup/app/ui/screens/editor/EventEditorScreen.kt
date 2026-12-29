@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -170,6 +171,7 @@ fun EventEditorScreen(
     var nameError by remember { mutableStateOf<String?>(null) }
     var yearError by remember { mutableStateOf<String?>(null) }
     var isSavingPhoto by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -220,15 +222,21 @@ fun EventEditorScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             // Profile Photo section
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -346,15 +354,19 @@ fun EventEditorScreen(
                             enabled = false,
                             label = { Text("Month *") },
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showMonthDropdown = true },
+                            modifier = Modifier.fillMaxWidth(),
                             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                                 disabledTextColor = MaterialTheme.colorScheme.onSurface,
                                 disabledBorderColor = MaterialTheme.colorScheme.outline,
                                 disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 disabledContainerColor = MaterialTheme.colorScheme.surface
                             )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showMonthDropdown = true }
                         )
                         DropdownMenu(
                             expanded = showMonthDropdown,
@@ -381,15 +393,19 @@ fun EventEditorScreen(
                             enabled = false,
                             label = { Text("Day *") },
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showDayDropdown = true },
+                            modifier = Modifier.fillMaxWidth(),
                             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                                 disabledTextColor = MaterialTheme.colorScheme.onSurface,
                                 disabledBorderColor = MaterialTheme.colorScheme.outline,
                                 disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 disabledContainerColor = MaterialTheme.colorScheme.surface
                             )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showDayDropdown = true }
                         )
                         DropdownMenu(
                             expanded = showDayDropdown,
@@ -686,7 +702,9 @@ fun EventEditorScreen(
 
             // Save button
             Button(
+                enabled = !isSaving && !isSavingPhoto,
                 onClick = {
+                    if (isSaving) return@Button
                     val trimmedName = name.trim()
                     if (trimmedName.isEmpty()) {
                         nameError = "Name is required"
@@ -735,6 +753,7 @@ fun EventEditorScreen(
                             enabled = true
                         )
                     }
+                    isSaving = true
                     onSave(entity, reminderEntities, originalPhotoPath)
                 },
                 shape = RoundedCornerShape(16.dp),
@@ -743,10 +762,11 @@ fun EventEditorScreen(
                     .height(52.dp)
             ) {
                 Text(
-                    text = if (existing == null) "Save Celebration" else "Save Changes",
+                    text = if (isSaving) "Saving..." else if (existing == null) "Save Celebration" else "Save Changes",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
+            }
             }
         }
     }

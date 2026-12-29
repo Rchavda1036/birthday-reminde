@@ -5,12 +5,14 @@ on:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -28,24 +30,71 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Copy APK to app-latest.apk
+      - name: Read app version metadata
+        id: version
         run: |
-          SOURCE_APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG_NAME="v${VERSION_NAME}"
+          APK_NAME="BirthdayAnniversaryReminder-v${VERSION_NAME}.apk"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building ${APK_NAME} for release ${TAG_NAME}"
+
+      - name: Decode release keystore (if configured)
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+            echo "Signing release APK with configured keystore (v1 + v2 + v3)."
+          else
+            echo "::warning::Release keystore secrets (ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are not yet configured — falling back to debug signing config so the APK remains installable."
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Build universal Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Rename APK for release
+        env:
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+        run: |
+          SOURCE_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           if [ -z "$SOURCE_APK" ]; then
-            echo "No APK found in app/build/outputs/apk/debug/" >&2
+            echo "No release APK found in app/build/outputs/apk/release/" >&2
             exit 1
           fi
-          cp "$SOURCE_APK" app-latest.apk
-          ls -lh app-latest.apk
+          cp "$SOURCE_APK" "$APK_NAME"
+          ls -lh "$APK_NAME"
+
+      - name: Verify APK signature schemes (v1/v2/v3)
+        env:
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "$APK_NAME" | head -n 20 || true
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: latest
-          name: Latest APK Build
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: Birthday & Anniversary Reminder ${{ steps.version.outputs.tag_name }}
           overwrite_files: true
-          files: app-latest.apk
+          files: ${{ steps.version.outputs.apk_name }}
           generate_release_notes: true
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.jks"

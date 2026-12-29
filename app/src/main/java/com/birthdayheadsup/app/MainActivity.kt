@@ -90,10 +90,13 @@ private enum class MainTab(val index: Int, val label: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    private val pendingEventIdState = androidx.compose.runtime.mutableLongStateOf(-1L)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val initialEventId = intent?.getLongExtra(NotificationHelper.EXTRA_EVENT_ID, -1L) ?: -1L
+        pendingEventIdState.longValue = intent?.getLongExtra(NotificationHelper.EXTRA_EVENT_ID, -1L) ?: -1L
+        com.birthdayheadsup.app.notifications.ReminderFallbackWorker.enqueuePeriodic(this)
 
         setContent {
             val app = application as BirthdayHeadsUpApp
@@ -105,9 +108,19 @@ class MainActivity : ComponentActivity() {
                 BirthdayHeadsUpRoot(
                     app = app,
                     settings = settings,
-                    initialEventId = initialEventId
+                    pendingEventId = pendingEventIdState.longValue,
+                    onConsumePendingEventId = { pendingEventIdState.longValue = -1L }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val eventId = intent.getLongExtra(NotificationHelper.EXTRA_EVENT_ID, -1L)
+        if (eventId > 0L) {
+            pendingEventIdState.longValue = eventId
         }
     }
 }
@@ -116,7 +129,8 @@ class MainActivity : ComponentActivity() {
 private fun BirthdayHeadsUpRoot(
     app: BirthdayHeadsUpApp,
     settings: AppSettings,
-    initialEventId: Long
+    pendingEventId: Long,
+    onConsumePendingEventId: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -184,10 +198,13 @@ private fun BirthdayHeadsUpRoot(
         }
     }
 
-    // Deep-link from notification or Glance widget click
-    LaunchedEffect(initialEventId) {
-        if (initialEventId > 0L) {
-            navController.navigate(Routes.detail(initialEventId))
+    // Deep-link from notification or Glance widget click (both cold launch and singleTop resume)
+    LaunchedEffect(pendingEventId) {
+        if (pendingEventId > 0L) {
+            navController.navigate(Routes.detail(pendingEventId)) {
+                launchSingleTop = true
+            }
+            onConsumePendingEventId()
         }
     }
 

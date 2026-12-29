@@ -9,7 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Restores all scheduled alarms and refreshes the home screen widget after
+ * Restores all scheduled alarms, WorkManager periodic fallback, and home screen widget after
  * reboot, app update, clock/timezone changes, or exact-alarm permission grant.
  */
 class BootReceiver : BroadcastReceiver() {
@@ -30,6 +30,7 @@ class BootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 NotificationHelper.createNotificationChannels(context)
+                ReminderFallbackWorker.enqueuePeriodic(context)
                 app.repository.rescheduleAllAlarmsAndRefreshWidget()
             } finally {
                 pendingResult.finish()

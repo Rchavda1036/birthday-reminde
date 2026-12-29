@@ -88,7 +88,7 @@ class UpcomingEventsWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "🎂 Birthday Heads-Up",
+                    text = "✦ Birthday Heads-Up",
                     style = TextStyle(
                         color = GlanceTheme.colors.primary,
                         fontSize = 14.sp,

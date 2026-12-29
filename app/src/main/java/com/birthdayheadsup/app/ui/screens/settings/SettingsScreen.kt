@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -192,14 +193,19 @@ fun SettingsScreen(
         if (uri != null) pendingBackupImportUri = uri
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 720.dp)
+                .padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         item(key = "header") {
             Text(
                 text = "Settings",
@@ -479,12 +485,14 @@ fun SettingsScreen(
 
                 FormatRow(
                     label = "CSV (.csv)",
+                    enabled = busyLabel == null,
                     onExport = { csvExportLauncher.launch("birthdays.csv") },
                     onImport = { csvImportLauncher.launch(arrayOf("text/*", "text/csv", "application/csv", "*/*")) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 FormatRow(
                     label = "Excel (.xlsx)",
+                    enabled = busyLabel == null,
                     onExport = { xlsxExportLauncher.launch("birthdays.xlsx") },
                     onImport = {
                         xlsxImportLauncher.launch(
@@ -495,6 +503,7 @@ fun SettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 FormatRow(
                     label = "vCard (.vcf)",
+                    enabled = busyLabel == null,
                     onExport = { vcfExportLauncher.launch("birthdays.vcf") },
                     onImport = { vcfImportLauncher.launch(arrayOf("text/vcard", "text/x-vcard", "*/*")) }
                 )
@@ -516,6 +525,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
         }
     }
 
@@ -710,6 +720,7 @@ private fun PermissionRow(
 @Composable
 private fun FormatRow(
     label: String,
+    enabled: Boolean = true,
     onExport: () -> Unit,
     onImport: () -> Unit
 ) {
@@ -724,12 +735,12 @@ private fun FormatRow(
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f)
         )
-        OutlinedButton(onClick = onExport, shape = RoundedCornerShape(10.dp)) {
+        OutlinedButton(onClick = onExport, enabled = enabled, shape = RoundedCornerShape(10.dp)) {
             Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text("Export")
         }
-        OutlinedButton(onClick = onImport, shape = RoundedCornerShape(10.dp)) {
+        OutlinedButton(onClick = onImport, enabled = enabled, shape = RoundedCornerShape(10.dp)) {
             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text("Import")

@@ -17,8 +17,8 @@ object AlarmScheduler {
     const val EXTRA_REMINDER_TAG = "alarm_reminder_tag"
     const val EXTRA_NOTIFICATION_ID = "alarm_notification_id"
 
-    private const val KEY_DEFAULT_7D = "default_7d"
-    private const val KEY_ON_DAY = "on_day"
+    const val KEY_DEFAULT_7D = "default_7d"
+    const val KEY_ON_DAY = "on_day"
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -30,14 +30,12 @@ object AlarmScheduler {
     }
 
     fun scheduleEvent(context: Context, item: EventWithReminders) {
-        // Always cancel old alarms for this event first so edits never leave stale alarms
         cancelEvent(context, item.event.id, item.reminders)
 
         val event = item.event
         val baseHour = item.effectiveReminderHour()
         val baseMinute = item.effectiveReminderMinute()
 
-        // 1. Default automatic reminder 7 days before
         if (event.default7DayReminderEnabled) {
             val triggerAt = DateCalculator.nextTriggerMillis(
                 month = event.month,
@@ -55,7 +53,6 @@ object AlarmScheduler {
             )
         }
 
-        // 2. Default on-the-day reminder at person's reminder time (9:00 AM default)
         if (event.onDayReminderEnabled) {
             val triggerAt = DateCalculator.nextTriggerMillis(
                 month = event.month,
@@ -73,7 +70,6 @@ object AlarmScheduler {
             )
         }
 
-        // 3. Multiple custom reminders per person
         item.reminders.filter { it.enabled }.forEach { reminder ->
             val offsetType = runCatching { ReminderOffsetType.valueOf(reminder.offsetType) }
                 .getOrDefault(ReminderOffsetType.DAYS_BEFORE)
@@ -104,6 +100,9 @@ object AlarmScheduler {
                 triggerAtMillis = triggerAt
             )
         }
+
+        // Keep periodic WorkManager backup active for battery-optimized devices
+        ReminderFallbackWorker.enqueuePeriodic(context)
     }
 
     fun cancelEvent(context: Context, eventId: Long, reminders: List<ReminderEntity> = emptyList()) {
@@ -115,6 +114,7 @@ object AlarmScheduler {
 
     fun rescheduleAll(context: Context, events: List<EventWithReminders>) {
         events.forEach { scheduleEvent(context, it) }
+        ReminderFallbackWorker.enqueuePeriodic(context)
     }
 
     private fun scheduleSingle(
@@ -154,13 +154,29 @@ object AlarmScheduler {
                     triggerAtMillis,
                     pendingIntent
                 )
+                // Also queue a WorkManager fallback when exact alarms aren't permitted
+                ReminderFallbackWorker.enqueueOneTime(
+                    context = context,
+                    eventId = eventId,
+                    reminderKey = reminderKey,
+                    reminderTag = reminderTag,
+                    notificationId = requestCode,
+                    delayMillis = triggerAtMillis - System.currentTimeMillis()
+                )
             }
         } catch (_: SecurityException) {
-            // Graceful fallback when exact alarm privilege is revoked at runtime
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.RTC_WAKEUP,
                 triggerAtMillis,
                 pendingIntent
+            )
+            ReminderFallbackWorker.enqueueOneTime(
+                context = context,
+                eventId = eventId,
+                reminderKey = reminderKey,
+                reminderTag = reminderTag,
+                notificationId = requestCode,
+                delayMillis = triggerAtMillis - System.currentTimeMillis()
             )
         }
     }
@@ -185,9 +201,10 @@ object AlarmScheduler {
             alarmManager.cancel(existing)
             existing.cancel()
         }
+        ReminderFallbackWorker.cancelOneTime(context, eventId, reminderKey)
     }
 
-    private fun requestCodeFor(eventId: Long, reminderKey: String): Int {
+    fun requestCodeFor(eventId: Long, reminderKey: String): Int {
         return ("${eventId}_$reminderKey".hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
     }
 }
